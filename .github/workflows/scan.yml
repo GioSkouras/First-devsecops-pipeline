@@ -1,26 +1,19 @@
-## Scan a docker image -> get a SARIF/SBOM report
-
 name: SBOM/SCA Scout
 
 on:
   workflow_dispatch:
     inputs:
-        docker_image:
-          description: 'The Docker image to scan'
-          required: true
-          default: 'kong:latest'
-
-# env:
-#   REGISTRY: ghcr.io
-#   IMAGE_NAME: ${{ github.repository }}
-#   SHA: ${{ github.event.pull_request.head.sha || github.event.after }}
+      docker_image:
+        description: Docker image reference to scan
+        required: true
+        type: string
+        default: kong:latest
 
 jobs:
   scout:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: write
       security-events: write
 
     steps:
@@ -33,25 +26,24 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-    #   - name: Login to GHCR
-    #     uses: docker/login-action@v3
-    #     with:
-    #       registry: ${{ env.REGISTRY }}
-    #       username: ${{ github.actor }}
-    #       password: ${{ secrets.GITHUB_TOKEN }}
-
-      # Pull the github input image or use the default
       - name: Pull the image
-        run: docker pull ${{ github.event.inputs.docker_image }}
+        env:
+          DOCKER_IMAGE: ${{ inputs.docker_image }}
+        run: |
+          case "$DOCKER_IMAGE" in
+            ""|-*|*[[:space:]]*)
+              echo "::error::Provide a valid Docker image reference."
+              exit 1
+              ;;
+          esac
+          docker pull "$DOCKER_IMAGE"
 
       - name: Docker Scout
         uses: docker/scout-action@v1
         with:
           command: cves,recommendations,compare,sbom
-          image: ${{ github.event.inputs.docker_image }}
-          #only-severities: critical,high # only show critical and high CVEs
-          #only-fixed: true # filter to fixed CVEs
-          exit-code: false  # fail or not based on CVEs found?
+          image: ${{ inputs.docker_image }}
+          exit-code: false
           sarif-file: sca_scout.sarif
           output: sbom_scout.spdx.json
           format: spdx
@@ -68,7 +60,6 @@ jobs:
           name: sca_scout.sarif
           path: sca_scout.sarif
 
-      # Only available on Github Enterprise or public repositories
       - name: Upload SARIF file
         uses: github/codeql-action/upload-sarif@v3
         with:
